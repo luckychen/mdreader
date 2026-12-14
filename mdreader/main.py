@@ -97,6 +97,8 @@ def _run_gui(file_arg: Optional[str]) -> int:
         viewer.load_file(path)
 
     viewer.show()
+    viewer.raise_()
+    viewer.activateWindow()
     return app.exec()
 
 
