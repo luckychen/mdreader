@@ -9,6 +9,9 @@ A lightweight Linux desktop Markdown viewer with LaTeX equation rendering.
 - Dark mode toggle
 - Live reload when file changes
 - Clean, native GUI
+- Runs as a detached desktop app: the terminal returns immediately and can be
+  closed afterwards without killing the viewer
+- Select and copy rendered text (read-only viewer)
 
 ## Requirements
 
@@ -83,6 +86,22 @@ mdreader example.md
 
 # Launch without a file (use Ctrl+O to open)
 mdreader
+```
+
+`mdreader` launches the GUI as a separate desktop process and returns to the
+prompt immediately. The application is fully detached from the terminal
+(closed standard streams, own session), so you can close the terminal window
+after launching it. Each invocation opens an independent window; close a
+window normally to quit that instance.
+
+Select text with the mouse and press **Ctrl+C** (or use the right-click menu)
+to copy content; the viewer is intentionally read-only.
+
+To run in the foreground instead (logs go to the terminal, stops with
+Ctrl+C) use the debug flag:
+
+```bash
+mdreader --no-detach example.md
 ```
 
 ### Keyboard Shortcuts
