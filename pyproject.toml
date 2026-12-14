@@ -1,6 +1,6 @@
 [project]
 name = "mdreader"
-version = "0.3.2"
+version = "0.3.3"
 description = "A lightweight Markdown viewer with LaTeX equation rendering"
 readme = "README.md"
 license = {text = "MIT"}

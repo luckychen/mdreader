@@ -72,11 +72,15 @@ class MarkdownViewer(QMainWindow):
 
         self._search_edit = QLineEdit()
         self._search_edit.setPlaceholderText("Find in document...")
-        self._search_edit.setClearButtonEnabled(True)
         self._search_edit.setFixedWidth(260)
         self._search_edit.installEventFilter(self)
         self._search_edit.textChanged.connect(self._on_search_text_changed)
         bar_layout.addWidget(self._search_edit)
+
+        self._close_button = QPushButton("×")
+        self._close_button.setToolTip("Close search (Esc)")
+        self._close_button.clicked.connect(self._hide_find_bar)
+        bar_layout.addWidget(self._close_button)
 
         self._prev_button = QPushButton("Prev")
         self._prev_button.setToolTip("Previous match (Shift+Enter)")
