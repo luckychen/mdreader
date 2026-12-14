@@ -4,8 +4,9 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtWidgets import (
-    QMainWindow, QMenuBar, QMenu, QFileDialog,
-    QToolBar, QMessageBox, QLineEdit, QPushButton, QLabel
+    QApplication, QMainWindow, QMenuBar, QMenu, QFileDialog,
+    QToolBar, QMessageBox, QLineEdit, QPushButton, QLabel,
+    QWidget, QHBoxLayout, QVBoxLayout
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
@@ -48,10 +49,59 @@ class MarkdownViewer(QMainWindow):
         self._web_view.settings().setAttribute(
             QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True
         )
-        self.setCentralWidget(self._web_view)
+
+        self._central = QWidget()
+        layout = QVBoxLayout(self._central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        self._setup_search_bar(layout)
+
+        layout.addWidget(self._web_view, 1)
+        self.setCentralWidget(self._central)
 
         # Show empty state
         self._show_welcome()
+
+    def _setup_search_bar(self, layout: QVBoxLayout) -> None:
+        """Build the search bar row shown above the document."""
+        self._search_bar = QWidget()
+        bar_layout = QHBoxLayout(self._search_bar)
+        bar_layout.setContentsMargins(4, 2, 4, 2)
+        bar_layout.setSpacing(4)
+
+        self._search_edit = QLineEdit()
+        self._search_edit.setPlaceholderText("Find in document...")
+        self._search_edit.setClearButtonEnabled(True)
+        self._search_edit.setFixedWidth(260)
+        self._search_edit.installEventFilter(self)
+        self._search_edit.textChanged.connect(self._on_search_text_changed)
+        bar_layout.addWidget(self._search_edit)
+
+        self._prev_button = QPushButton("Prev")
+        self._prev_button.setToolTip("Previous match (Shift+Enter)")
+        self._prev_button.clicked.connect(self._find_previous)
+        bar_layout.addWidget(self._prev_button)
+
+        self._next_button = QPushButton("Next")
+        self._next_button.setToolTip("Next match (Enter)")
+        self._next_button.clicked.connect(self._find_next)
+        bar_layout.addWidget(self._next_button)
+
+        self._case_button = QPushButton("Aa")
+        self._case_button.setCheckable(True)
+        self._case_button.setToolTip("Match case")
+        self._case_button.toggled.connect(self._on_case_toggled)
+        bar_layout.addWidget(self._case_button)
+
+        bar_layout.addStretch(1)
+
+        self._find_status = QLabel("")
+        self._find_status.setMinimumWidth(80)
+        bar_layout.addWidget(self._find_status)
+
+        self._search_bar.setVisible(False)
+        layout.addWidget(self._search_bar)
 
     def _setup_menu(self) -> None:
         """Set up the menu bar."""
@@ -104,39 +154,6 @@ class MarkdownViewer(QMainWindow):
         self._find_action.setToolTip("Find in document (Ctrl+F)")
         self._find_action.triggered.connect(self._show_find_bar)
         toolbar.addAction(self._find_action)
-
-        self._search_edit = QLineEdit()
-        self._search_edit.setPlaceholderText("Find in document...")
-        self._search_edit.setClearButtonEnabled(True)
-        self._search_edit.setFixedWidth(260)
-        self._search_edit.setVisible(False)
-        self._search_edit.installEventFilter(self)
-        self._search_edit.textChanged.connect(self._on_search_text_changed)
-        toolbar.addWidget(self._search_edit)
-
-        self._prev_button = QPushButton("Prev")
-        self._prev_button.setToolTip("Previous match (Shift+Enter)")
-        self._prev_button.setVisible(False)
-        self._prev_button.clicked.connect(self._find_previous)
-        toolbar.addWidget(self._prev_button)
-
-        self._next_button = QPushButton("Next")
-        self._next_button.setToolTip("Next match (Enter)")
-        self._next_button.setVisible(False)
-        self._next_button.clicked.connect(self._find_next)
-        toolbar.addWidget(self._next_button)
-
-        self._case_button = QPushButton("Aa")
-        self._case_button.setCheckable(True)
-        self._case_button.setToolTip("Match case")
-        self._case_button.toggled.connect(self._on_case_toggled)
-        self._case_button.setVisible(False)
-        toolbar.addWidget(self._case_button)
-
-        self._find_status = QLabel("")
-        self._find_status.setMinimumWidth(80)
-        self._find_status.setVisible(False)
-        toolbar.addWidget(self._find_status)
 
     def _connect_signals(self) -> None:
         """Connect signals."""
@@ -243,18 +260,10 @@ class MarkdownViewer(QMainWindow):
             "Licensed under MIT License."
         )
 
-    def _search_widgets(self) -> list:
-        """Return the search bar widgets."""
-        return [
-            self._search_edit, self._prev_button, self._next_button,
-            self._case_button, self._find_status,
-        ]
-
     @Slot()
     def _show_find_bar(self) -> None:
         """Show the search bar and focus it, pre-filled with the selection."""
-        for widget in self._search_widgets():
-            widget.setVisible(True)
+        self._search_bar.setVisible(True)
         if not self._search_edit.text():
             selection = self._web_view.page().selectedText()
             if selection and len(selection) <= 200:
@@ -266,8 +275,7 @@ class MarkdownViewer(QMainWindow):
     def _hide_find_bar(self) -> None:
         """Hide the search bar and clear the search."""
         self._find_timer.stop()
-        for widget in self._search_widgets():
-            widget.setVisible(False)
+        self._search_bar.setVisible(False)
         self._find_status.setText("")
         try:
             self._web_view.page().findText("")
@@ -337,7 +345,7 @@ class MarkdownViewer(QMainWindow):
 
     def _refresh_find(self) -> None:
         """Re-run the active search after the page content changed."""
-        if self._search_edit.isVisible() and self._search_edit.text():
+        if self._search_bar.isVisible() and self._search_edit.text():
             self._do_find()
 
     def eventFilter(self, obj, event) -> bool:

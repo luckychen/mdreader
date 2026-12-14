@@ -73,7 +73,10 @@ def _spawn_detached(child_argv: List[str]) -> int:
 
 def _run_gui(file_arg: Optional[str]) -> int:
     """Run the Qt application in the current process (blocking)."""
+    import faulthandler
     import signal
+
+    faulthandler.enable()
 
     if os.environ.get(NO_DETACH_ENV):
         # Spawned detached: terminal signals must never reach this process.
