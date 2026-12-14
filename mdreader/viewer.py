@@ -5,12 +5,14 @@ from typing import Optional
 
 from PySide6.QtWidgets import (
     QMainWindow, QMenuBar, QMenu, QFileDialog,
-    QToolBar, QMessageBox
+    QToolBar, QMessageBox, QLineEdit, QPushButton, QLabel
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebEngineCore import QWebEngineSettings
-from PySide6.QtCore import QFileSystemWatcher, QSettings, Slot
-from PySide6.QtGui import QAction
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtCore import (
+    QEvent, QFileSystemWatcher, QSettings, QTimer, Qt, Slot
+)
+from PySide6.QtGui import QAction, QKeySequence
 
 from . import __version__
 from .renderer import MarkdownRenderer
@@ -31,6 +33,11 @@ class MarkdownViewer(QMainWindow):
         self._setup_toolbar()
         self._connect_signals()
         self._load_settings()
+
+        self._find_timer = QTimer(self)
+        self._find_timer.setSingleShot(True)
+        self._find_timer.setInterval(250)
+        self._find_timer.timeout.connect(self._do_find)
 
     def _setup_ui(self) -> None:
         """Set up the user interface."""
@@ -90,9 +97,51 @@ class MarkdownViewer(QMainWindow):
         open_action.triggered.connect(self._open_file_dialog)
         toolbar.addAction(open_action)
 
+        toolbar.addSeparator()
+
+        self._find_action = QAction("Find", self)
+        self._find_action.setShortcut(QKeySequence("Ctrl+F"))
+        self._find_action.setToolTip("Find in document (Ctrl+F)")
+        self._find_action.triggered.connect(self._show_find_bar)
+        toolbar.addAction(self._find_action)
+
+        self._search_edit = QLineEdit()
+        self._search_edit.setPlaceholderText("Find in document...")
+        self._search_edit.setClearButtonEnabled(True)
+        self._search_edit.setFixedWidth(260)
+        self._search_edit.setVisible(False)
+        self._search_edit.installEventFilter(self)
+        self._search_edit.textChanged.connect(self._on_search_text_changed)
+        toolbar.addWidget(self._search_edit)
+
+        self._prev_button = QPushButton("Prev")
+        self._prev_button.setToolTip("Previous match (Shift+Enter)")
+        self._prev_button.setVisible(False)
+        self._prev_button.clicked.connect(self._find_previous)
+        toolbar.addWidget(self._prev_button)
+
+        self._next_button = QPushButton("Next")
+        self._next_button.setToolTip("Next match (Enter)")
+        self._next_button.setVisible(False)
+        self._next_button.clicked.connect(self._find_next)
+        toolbar.addWidget(self._next_button)
+
+        self._case_button = QPushButton("Aa")
+        self._case_button.setCheckable(True)
+        self._case_button.setToolTip("Match case")
+        self._case_button.toggled.connect(self._on_case_toggled)
+        self._case_button.setVisible(False)
+        toolbar.addWidget(self._case_button)
+
+        self._find_status = QLabel("")
+        self._find_status.setMinimumWidth(80)
+        self._find_status.setVisible(False)
+        toolbar.addWidget(self._find_status)
+
     def _connect_signals(self) -> None:
         """Connect signals."""
         self._watcher.fileChanged.connect(self._on_file_changed)
+        self._web_view.page().findTextFinished.connect(self._on_find_finished)
 
     def _load_settings(self) -> None:
         """Load saved settings."""
@@ -152,6 +201,7 @@ class MarkdownViewer(QMainWindow):
                 html,
                 baseUrl=base_path.as_uri() + "/"
             )
+            QTimer.singleShot(400, self._refresh_find)
         except Exception as e:
             QMessageBox.warning(
                 self, "Error",
@@ -192,6 +242,116 @@ class MarkdownViewer(QMainWindow):
             "A lightweight Markdown viewer with LaTeX equation rendering.\n\n"
             "Licensed under MIT License."
         )
+
+    def _search_widgets(self) -> list:
+        """Return the search bar widgets."""
+        return [
+            self._search_edit, self._prev_button, self._next_button,
+            self._case_button, self._find_status,
+        ]
+
+    @Slot()
+    def _show_find_bar(self) -> None:
+        """Show the search bar and focus it, pre-filled with the selection."""
+        for widget in self._search_widgets():
+            widget.setVisible(True)
+        if not self._search_edit.text():
+            selection = self._web_view.page().selectedText()
+            if selection and len(selection) <= 200:
+                self._search_edit.setText(selection)
+        self._search_edit.setFocus()
+        self._search_edit.selectAll()
+
+    @Slot()
+    def _hide_find_bar(self) -> None:
+        """Hide the search bar and clear the search."""
+        self._find_timer.stop()
+        for widget in self._search_widgets():
+            widget.setVisible(False)
+        self._find_status.setText("")
+        try:
+            self._web_view.page().findText("")
+            self._web_view.page().runJavaScript(
+                "window.getSelection().removeAllRanges();"
+            )
+        except Exception:
+            pass
+        self._web_view.setFocus()
+
+    @Slot(str)
+    def _on_search_text_changed(self, text: str) -> None:
+        """Restart the debounced search when the query changes."""
+        if text:
+            self._find_timer.start()
+        else:
+            self._find_timer.stop()
+            self._find_status.setText("")
+
+    @Slot()
+    def _on_case_toggled(self, _checked: bool) -> None:
+        """Restart the search with the new case sensitivity."""
+        self._do_find()
+
+    @Slot()
+    def _find_next(self) -> None:
+        """Jump to the next match."""
+        self._do_find(backward=False)
+
+    @Slot()
+    def _find_previous(self) -> None:
+        """Jump to the previous match."""
+        self._do_find(backward=True)
+
+    def _do_find(self, backward: bool = False) -> None:
+        """Run the search in the web view."""
+        text = self._search_edit.text()
+        if not text:
+            self._find_status.setText("")
+            return
+        flag = QWebEnginePage.FindFlag
+        case = self._case_button.isChecked()
+        page = self._web_view.page()
+        if backward and case:
+            page.findText(text, flag.FindBackward | flag.FindCaseSensitively)
+        elif backward:
+            page.findText(text, flag.FindBackward)
+        elif case:
+            page.findText(text, flag.FindCaseSensitively)
+        else:
+            page.findText(text)
+
+    def _on_find_finished(self, result) -> None:
+        """Update the match counter after each search pass."""
+        total = result.numberOfMatches
+        if callable(total):
+            total = total()
+        active = result.activeMatch
+        if callable(active):
+            active = active()
+        if not self._search_edit.text():
+            self._find_status.setText("")
+        elif total <= 0:
+            self._find_status.setText("No matches")
+        else:
+            self._find_status.setText(f"{active} of {total}")
+
+    def _refresh_find(self) -> None:
+        """Re-run the active search after the page content changed."""
+        if self._search_edit.isVisible() and self._search_edit.text():
+            self._do_find()
+
+    def eventFilter(self, obj, event) -> bool:
+        """Handle Enter/Shift+Enter/Escape inside the search box."""
+        if obj is self._search_edit and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._do_find(backward=bool(
+                    event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                ))
+                return True
+            if event.key() == Qt.Key.Key_Escape:
+                self._hide_find_bar()
+                return True
+        return super().eventFilter(obj, event)
 
     def closeEvent(self, event) -> None:  # type: ignore
         """Handle window close."""

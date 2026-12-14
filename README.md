@@ -9,6 +9,8 @@ A lightweight Linux desktop Markdown viewer with LaTeX equation rendering.
 - Dark mode toggle
 - Live reload when file changes
 - Clean, native GUI
+- Ctrl+F in-page search with live match count, match-case toggle and
+  next/previous navigation
 - Runs as a detached desktop app: the terminal returns immediately and can be
   closed afterwards without killing the viewer
 - Select and copy rendered text (read-only viewer)
@@ -109,8 +111,12 @@ mdreader --no-detach example.md
 | Shortcut | Action |
 |----------|--------|
 | Ctrl+O   | Open file |
+| Ctrl+F   | Search in document |
 | Ctrl+D   | Toggle dark mode |
 | Ctrl+Q   | Quit |
+
+While the search bar is open: **Enter** jumps to the next match,
+**Shift+Enter** to the previous one, **Esc** closes it.
 
 ## Example
 
